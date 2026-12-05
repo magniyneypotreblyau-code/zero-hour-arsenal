@@ -1,0 +1,186 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'maven-publish'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+println "Java: ${System.getProperty 'java.version'}, JVM: ${System.getProperty 'java.vm.version'} (${System.getProperty 'java.vendor'}), Arch: ${System.getProperty 'os.arch'}"
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            // GeckoLib / Curios / Architectury ship mixins: remap their refmaps in dev
+            property 'mixin.env.remapRefMap', 'true'
+            property 'mixin.env.refMapRemappingFile', "${projectDir}/build/createSrgToMcp/output.srg"
+
+            mods {
+                "${mod_id}" {
+                    source sourceSets.main
+                }
+            }
+        }
+
+        client {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            property 'zha.smokeTest', project.findProperty('zhaSmokeTest') ?: 'false'
+            // CI: ./gradlew runClient -PzhaSmokeTest=true -PzhaQuickPlay=<world> — сразу в мир и фотосессия техники
+            if (project.hasProperty('zhaQuickPlay')) {
+                args '--quickPlaySingleplayer', project.property('zhaQuickPlay'), '--width', '1280', '--height', '720'
+            }
+        }
+
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            // ./gradlew runServer -PzhaSmokeTest=true — внутриигровой smoke-тест (см. test/SmokeTest.java)
+            property 'zha.smokeTest', project.findProperty('zhaSmokeTest') ?: 'false'
+            // -PzhaStopAfterStart=true — только создать мир и остановиться; -PzhaFlightLab=false — без полигона ракет
+            property 'zha.stopAfterStart', project.findProperty('zhaStopAfterStart') ?: 'false'
+            property 'zha.flightLab', project.findProperty('zhaFlightLab') ?: 'true'
+            args '--nogui'
+            // smoke-тест идёт на копии мира: run/world → run/zha-smoke-world (задача prepareSmokeWorld)
+            if (project.findProperty('zhaSmokeTest') == 'true') {
+                args '--world', 'zha-smoke-world'
+            }
+        }
+
+        data {
+            workingDirectory project.file('run-data')
+            args '--mod', mod_id, '--all', '--output', file('src/generated/resources/'), '--existing', file('src/main/resources/')
+        }
+    }
+}
+
+sourceSets.main.resources { srcDir 'src/generated/resources' }
+
+// Smoke-тест меняет мир (строит полигон, взрывает склады), поэтому работает на свежей копии run/world.
+// Если мира ещё нет, сервер создаст копию с нуля.
+tasks.register('prepareSmokeWorld') {
+    doLast {
+        def target = file('run/zha-smoke-world')
+        project.delete(target)
+        def source = file('run/world')
+        if (source.directory) {
+            project.copy {
+                from source
+                into target
+                exclude 'session.lock'
+            }
+        }
+    }
+}
+tasks.configureEach { t ->
+    if (t.name == 'runServer' && project.findProperty('zhaSmokeTest') == 'true') {
+        t.dependsOn 'prepareSmokeWorld'
+    }
+}
+
+repositories {
+    maven {
+        name = 'GeckoLib'
+        url = 'https://dl.cloudsmith.io/public/geckolib3/geckolib/maven/'
+        content {
+            includeGroupByRegex('software\\.bernie.*')
+            includeGroup('com.eliotlash.mclib')
+        }
+    }
+    maven {
+        name = 'Curios'
+        url = 'https://maven.theillusivec4.top/'
+        content {
+            includeGroup('top.theillusivec4.curios')
+        }
+    }
+    maven {
+        name = 'Architectury'
+        url = 'https://maven.architectury.dev/'
+        content {
+            includeGroup('dev.architectury')
+        }
+    }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+
+    implementation fg.deobf("software.bernie.geckolib:geckolib-forge-${minecraft_version}:${geckolib_version}")
+    implementation fg.deobf("dev.architectury:architectury-forge:${architectury_version}")
+
+    compileOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}:api")
+    runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}")
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version          : forge_version, forge_version_range: forge_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors            : mod_authors, mod_description: mod_description,
+            geckolib_version       : geckolib_version, curios_version: curios_version,
+            architectury_version   : architectury_version
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    manifest {
+        attributes([
+                'Specification-Title'     : mod_id,
+                'Specification-Vendor'    : mod_authors,
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : project.name,
+                'Implementation-Version'  : project.jar.archiveVersion,
+                'Implementation-Vendor'   : mod_authors,
+                'Implementation-Timestamp': new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}
+
+// Validate the packaged mod, not just the files that happen to exist in sources.
+// Forge otherwise warns "Missing metadata in pack mod:zerohourarsenal" at launch.
+tasks.register('verifyReleaseJar') {
+    dependsOn 'reobfJar'
+    doLast {
+        def archive = tasks.named('jar', Jar).get().archiveFile.get().asFile
+        new java.util.zip.ZipFile(archive).withCloseable { zip ->
+            ['pack.mcmeta', 'META-INF/mods.toml'].each { path ->
+                if (zip.getEntry(path) == null) {
+                    throw new GradleException("Required root resource is missing from JAR: ${path}")
+                }
+            }
+            def pack = new groovy.json.JsonSlurper().parseText(
+                    zip.getInputStream(zip.getEntry('pack.mcmeta')).getText('UTF-8')).pack
+            if (pack?.pack_format != 15 || !(pack.description instanceof String)
+                    || pack.description.trim().isEmpty() || pack.description.contains('${')) {
+                throw new GradleException('Invalid Minecraft 1.20.1 pack.mcmeta in release JAR')
+            }
+            logger.lifecycle('Release JAR metadata verified: pack.mcmeta format 15 and META-INF/mods.toml')
+        }
+    }
+}
+tasks.named('check').configure { dependsOn 'verifyReleaseJar' }

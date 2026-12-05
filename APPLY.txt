@@ -1,0 +1,16 @@
+ZERO-HOUR ARSENAL 0.1.2
+
+This is the consolidated source package. Build it on Windows with a full JDK 17:
+
+  set "JAVA_HOME=C:\path\to\jdk-17"
+  set "PATH=%JAVA_HOME%\bin;%PATH%"
+  gradlew.bat clean build
+
+After BUILD SUCCESSFUL, the mod JAR is:
+  build\libs\zerohourarsenal-0.1.2.jar
+
+Copy that JAR into the mods folder of the Minecraft instance you launch, then remove
+older Zero Hour Arsenal JARs from that same folder so only one version is loaded.
+
+The package contains source code, not a prebuilt JAR. This environment could not
+download Gradle 8.8, so a 0.1.2 JAR could not be produced here.

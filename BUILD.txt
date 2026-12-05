@@ -1,0 +1,9 @@
+Zero-Hour Arsenal 0.1.5
+Build: Java 17, Gradle 8.8, ForgeGradle assemble including reobfJar
+Result: BUILD SUCCESSFUL
+No Minecraft server, client, game session, or gameplay tests were run.
+Class file version: 61 (Java 17)
+Packaged PNG files fully decoded: 308
+Runtime resource mismatches against final source: 0
+Jar bytes: 42109040
+Jar SHA256: 2ea0231f31c9d70301286931731afc52c088f27ff8e4bb8fd8b5089a92240ab8
